@@ -1,4 +1,6 @@
-export type Peca = [number, number];
+import { classificarBatida, resolverTrancado, somaMao, SCORE_LIMIT, type Peca } from "./regras";
+
+export type { Peca };
 export type Lado = "E" | "D";
 export type TipoVitoria = "" | "Batida simples" | "Carroçada" | "Lá e Lô" | "Cruzada" | "Trancado";
 export type Dificuldade = "facil" | "medio" | "dificil";
@@ -36,8 +38,6 @@ function shuffle<T>(arr: T[]): T[] {
   }
   return a;
 }
-
-const SCORE_LIMIT = 6;
 
 interface ValidPlay {
   i: number;
@@ -251,21 +251,7 @@ export class JogoDomino {
     this.mensagem = `${this.jogadores[uid].nome} jogou [${peca[0]}|${peca[1]}].`;
 
     if (mao.length === 0) {
-      const isDouble = peca[0] === peca[1];
-      const bothEndsEqual = esquerdaAntes !== null && direitaAntes !== null && esquerdaAntes === direitaAntes;
-
-      let tipo: TipoVitoria;
-      let pontos: number;
-
-      if (isDouble && bothEndsEqual) {
-        tipo = "Cruzada"; pontos = 4;
-      } else if (!isDouble && bothEndsEqual) {
-        tipo = "Lá e Lô"; pontos = 3;
-      } else if (isDouble) {
-        tipo = "Carroçada"; pontos = 2;
-      } else {
-        tipo = "Batida simples"; pontos = 1;
-      }
+      const { tipo, pontos } = classificarBatida(peca, esquerdaAntes, direitaAntes);
 
       const time = this.teamOf(uid);
       this.placar[time] += pontos;
@@ -298,12 +284,23 @@ export class JogoDomino {
     if (this.passesSequidos >= 4) {
       let somaA = 0, somaB = 0;
       for (let i = 0; i < 4; i++) {
-        const soma = this.jogadores[i].mao.reduce((acc, [a, b]) => acc + a + b, 0);
-        if (i === 0 || i === 2) somaA += soma; else somaB += soma;
+        const soma = somaMao(this.jogadores[i].mao);
+        if (i % 2 === 0) somaA += soma; else somaB += soma;
       }
-      const time: "A" | "B" = somaA <= somaB ? "A" : "B";
-      this.placar[time] += 1;
+      const time = resolverTrancado(somaA, somaB);
       this.tipoVitoria = "Trancado";
+      this.fim = true;
+
+      if (time === null) {
+        // Empate na soma: ninguém pontua; quem ganhou a última mão mantém a saída.
+        this.pontosMao = 0;
+        this.vencedorTime = null;
+        this.vencedor = null;
+        this.mensagem = "Trancado! Empate na soma — ninguém pontua.";
+        return;
+      }
+
+      this.placar[time] += 1;
       this.pontosMao = 1;
       this.vencedorTime = time;
 
@@ -311,13 +308,9 @@ export class JogoDomino {
         this.jogoFinalizado = true;
       }
 
-      const teamPlayers = time === "A" ? [0, 2] : [1, 3];
-      const [p1, p2] = teamPlayers;
-      const s1 = this.jogadores[p1].mao.reduce((s, [a, b]) => s + a + b, 0);
-      const s2 = this.jogadores[p2].mao.reduce((s, [a, b]) => s + a + b, 0);
-      this.ultimoVencedor = s1 <= s2 ? p1 : p2;
+      const [p1, p2] = time === "A" ? [0, 2] : [1, 3];
+      this.ultimoVencedor = somaMao(this.jogadores[p1].mao) <= somaMao(this.jogadores[p2].mao) ? p1 : p2;
 
-      this.fim = true;
       const nomeVencedor = time === "A" ? "Você/CPU 2" : "CPU 1/CPU 3";
       this.vencedor = nomeVencedor;
       this.mensagem = `Trancado! Menor pedra: ${nomeVencedor} (+1 ponto)`;
