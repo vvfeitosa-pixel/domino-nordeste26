@@ -12,6 +12,7 @@ type ModalView = "tutorial" | "ranking" | "privacy" | "premium" | null;
 
 interface LobbyProps {
   onSolo: () => void;
+  onBurrinho: () => void;
   onRoomReady: (room: RoomPublicState, mySocketId: string) => void;
   stats: SessaoStats;
   onResetStats: () => void;
@@ -19,7 +20,7 @@ interface LobbyProps {
   onRemoveAdsDemo: () => void;
 }
 
-export function Lobby({ onSolo, onRoomReady, stats, onResetStats, adsRemoved, onRemoveAdsDemo }: LobbyProps) {
+export function Lobby({ onSolo, onBurrinho, onRoomReady, stats, onResetStats, adsRemoved, onRemoveAdsDemo }: LobbyProps) {
   const [view, setView] = useState<LobbyView>("home");
   const [modal, setModal] = useState<ModalView>(null);
   const [playerName, setPlayerName] = useState("");
@@ -125,6 +126,9 @@ export function Lobby({ onSolo, onRoomReady, stats, onResetStats, adsRemoved, on
             <Button size="lg" onClick={onSolo} className="h-16 rounded-2xl bg-[#5c3018] hover:bg-[#3a1a00] text-[#f5d9b3] font-bold text-lg border-2 border-[#a89078] shadow-xl flex gap-3">
               <User className="w-6 h-6" /> Jogar Sozinho
             </Button>
+            <Button size="lg" onClick={onBurrinho} className="h-14 rounded-2xl bg-[#f5b942] hover:bg-[#e0a52e] text-[#3a1a00] font-bold text-base border-2 border-[#a89078] shadow-xl flex gap-3">
+              🫏 Burrinho (Solo)
+            </Button>
             <Button size="lg" onClick={() => setView("create")} className="h-16 rounded-2xl bg-[#c4541a] hover:bg-[#a03a10] text-white font-bold text-lg shadow-xl flex gap-3 relative overflow-hidden">
               <Users className="w-6 h-6" /> Criar Sala Online
               <span className="absolute top-2 right-2 text-[9px] bg-[#f5b942] text-[#3a1a00] rounded-full px-2 py-0.5 font-black">BETA</span>
@@ -208,8 +212,14 @@ function Tutorial() {
       <li><strong>Objetivo:</strong> bater a mão ou vencer no trancado pela menor soma de pedras.</li>
       <li><strong>Primeira rodada:</strong> começa quem tiver a maior carroça.</li>
       <li><strong>Rodadas seguintes:</strong> começa o vencedor da rodada anterior.</li>
-      <li><strong>Pontuação:</strong> batida simples 1, carroçada 2, lá e lô 3, cruzada 4.</li>
+      <li><strong>Pontuação:</strong> batida simples 1, carroçada 2, lá e lô 3, cruzada 6.</li>
       <li><strong>Dorme:</strong> 4 pedras ficam fora da mão e aparecem ao final da rodada.</li>
+    </ul>
+    <h3 className="font-serif text-lg font-black mt-4 mb-2">Burrinho</h3>
+    <ul className="space-y-2 text-sm">
+      <li>Cada um por si, com 3 pedras. Sem jogada, puxe do dorme até encaixar.</li>
+      <li>Quem fica por último é o burro e puxa uma pedra a mais na rodada seguinte.</li>
+      <li>Com o dorme vazio, quem não joga passa a vez. A partida acaba na rodada em que o dorme esvazia, e perde quem tiver mais pedras.</li>
     </ul>
   </div>;
 }

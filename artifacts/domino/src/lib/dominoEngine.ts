@@ -1,4 +1,7 @@
-export type Peca = [number, number];
+import { escolherJogada } from "./ia";
+import { classificarBatida, resolverTrancado, somaMao, SCORE_LIMIT, type Peca } from "./regras";
+
+export type { Peca };
 export type Lado = "E" | "D";
 export type TipoVitoria = "" | "Batida simples" | "Carroçada" | "Lá e Lô" | "Cruzada" | "Trancado";
 export type Dificuldade = "facil" | "medio" | "dificil";
@@ -37,13 +40,6 @@ function shuffle<T>(arr: T[]): T[] {
   return a;
 }
 
-const SCORE_LIMIT = 6;
-
-interface ValidPlay {
-  i: number;
-  lado: Lado;
-  peca: Peca;
-}
 
 export class JogoDomino {
   private jogadores: { nome: string; mao: Peca[]; tipo: "humano" | "cpu" }[];
@@ -53,6 +49,7 @@ export class JogoDomino {
   private fim: boolean;
   private vencedor: string | null;
   private passesSequidos: number;
+  private faltas: number[][];
 
   private placar: { A: number; B: number };
   private jogoFinalizado: boolean;
@@ -75,6 +72,7 @@ export class JogoDomino {
     this.fim = false;
     this.vencedor = null;
     this.passesSequidos = 0;
+    this.faltas = [[], [], [], []];
     this.placar = { A: 0, B: 0 };
     this.jogoFinalizado = false;
     this.tipoVitoria = "";
@@ -119,6 +117,7 @@ export class JogoDomino {
     this.fim = false;
     this.vencedor = null;
     this.passesSequidos = 0;
+    this.faltas = [[], [], [], []];
     this.tipoVitoria = "";
     this.pontosMao = 0;
     this.vencedorTime = null;
@@ -213,16 +212,6 @@ export class JogoDomino {
     return null;
   }
 
-  private getValidPlays(uid: number): ValidPlay[] {
-    const mao = this.jogadores[uid].mao;
-    const plays: ValidPlay[] = [];
-    for (let i = 0; i < mao.length; i++) {
-      const peca = mao[i];
-      if (this.validarJogada(peca, "E")) plays.push({ i, lado: "E", peca });
-      else if (this.validarJogada(peca, "D")) plays.push({ i, lado: "D", peca });
-    }
-    return plays;
-  }
 
   private realizarJogadaInterna(uid: number, indexPeca: number, lado: Lado): { ok: boolean; mensagem: string } {
     const mao = this.jogadores[uid].mao;
@@ -251,21 +240,7 @@ export class JogoDomino {
     this.mensagem = `${this.jogadores[uid].nome} jogou [${peca[0]}|${peca[1]}].`;
 
     if (mao.length === 0) {
-      const isDouble = peca[0] === peca[1];
-      const bothEndsEqual = esquerdaAntes !== null && direitaAntes !== null && esquerdaAntes === direitaAntes;
-
-      let tipo: TipoVitoria;
-      let pontos: number;
-
-      if (isDouble && bothEndsEqual) {
-        tipo = "Cruzada"; pontos = 4;
-      } else if (!isDouble && bothEndsEqual) {
-        tipo = "Lá e Lô"; pontos = 3;
-      } else if (isDouble) {
-        tipo = "Carroçada"; pontos = 2;
-      } else {
-        tipo = "Batida simples"; pontos = 1;
-      }
+      const { tipo, pontos } = classificarBatida(peca, esquerdaAntes, direitaAntes);
 
       const time = this.teamOf(uid);
       this.placar[time] += pontos;
@@ -292,18 +267,33 @@ export class JogoDomino {
   }
 
   private passar(uid: number): void {
+    const [pe, pd] = this.pontas();
+    for (const n of [pe, pd]) {
+      if (n !== null && !this.faltas[uid].includes(n)) this.faltas[uid].push(n);
+    }
     this.passesSequidos++;
     this.mensagem = `${this.jogadores[uid].nome} passou.`;
 
     if (this.passesSequidos >= 4) {
       let somaA = 0, somaB = 0;
       for (let i = 0; i < 4; i++) {
-        const soma = this.jogadores[i].mao.reduce((acc, [a, b]) => acc + a + b, 0);
-        if (i === 0 || i === 2) somaA += soma; else somaB += soma;
+        const soma = somaMao(this.jogadores[i].mao);
+        if (i % 2 === 0) somaA += soma; else somaB += soma;
       }
-      const time: "A" | "B" = somaA <= somaB ? "A" : "B";
-      this.placar[time] += 1;
+      const time = resolverTrancado(somaA, somaB);
       this.tipoVitoria = "Trancado";
+      this.fim = true;
+
+      if (time === null) {
+        // Empate na soma: ninguém pontua; quem ganhou a última mão mantém a saída.
+        this.pontosMao = 0;
+        this.vencedorTime = null;
+        this.vencedor = null;
+        this.mensagem = "Trancado! Empate na soma — ninguém pontua.";
+        return;
+      }
+
+      this.placar[time] += 1;
       this.pontosMao = 1;
       this.vencedorTime = time;
 
@@ -311,13 +301,9 @@ export class JogoDomino {
         this.jogoFinalizado = true;
       }
 
-      const teamPlayers = time === "A" ? [0, 2] : [1, 3];
-      const [p1, p2] = teamPlayers;
-      const s1 = this.jogadores[p1].mao.reduce((s, [a, b]) => s + a + b, 0);
-      const s2 = this.jogadores[p2].mao.reduce((s, [a, b]) => s + a + b, 0);
-      this.ultimoVencedor = s1 <= s2 ? p1 : p2;
+      const [p1, p2] = time === "A" ? [0, 2] : [1, 3];
+      this.ultimoVencedor = somaMao(this.jogadores[p1].mao) <= somaMao(this.jogadores[p2].mao) ? p1 : p2;
 
-      this.fim = true;
       const nomeVencedor = time === "A" ? "Você/CPU 2" : "CPU 1/CPU 3";
       this.vencedor = nomeVencedor;
       this.mensagem = `Trancado! Menor pedra: ${nomeVencedor} (+1 ponto)`;
@@ -330,80 +316,14 @@ export class JogoDomino {
 
   // ─── CPU AI ─────────────────────────────────────────────────────────────────
 
-  private vezCpuFacil(uid: number): void {
-    const plays = this.getValidPlays(uid);
-    if (plays.length === 0) { this.passar(uid); return; }
-    // Random pick
-    const chosen = plays[Math.floor(Math.random() * plays.length)];
-    this.realizarJogadaInterna(uid, chosen.i, chosen.lado);
-  }
-
-  private vezCpuMedio(uid: number): void {
-    const plays = this.getValidPlays(uid);
-    if (plays.length === 0) { this.passar(uid); return; }
-    const [eAtual, dAtual] = this.pontas();
-
-    plays.sort((a, b) => {
-      const scorePlay = (v: ValidPlay): number => {
-        let s = v.peca[0] + v.peca[1]; // higher sum → priority
-        // Penalty for creating equal ends (enables cruzada/la-e-lo for anyone)
-        const newEnd = v.lado === "E"
-          ? (v.peca[0] === eAtual ? v.peca[1] : v.peca[0])
-          : (v.peca[1] === dAtual ? v.peca[0] : v.peca[1]);
-        const otherEnd = v.lado === "E" ? dAtual : eAtual;
-        if (newEnd !== null && otherEnd !== null && newEnd === otherEnd) s -= 8;
-        return s;
-      };
-      return scorePlay(b) - scorePlay(a);
+  private escolherCpu(uid: number): { i: number; lado: Lado } | null {
+    return escolherJogada({
+      dificuldade: this.dificuldade,
+      uid,
+      mao: this.jogadores[uid].mao,
+      board: this.board,
+      faltas: this.faltas,
     });
-
-    this.realizarJogadaInterna(uid, plays[0].i, plays[0].lado);
-  }
-
-  private vezCpuDificil(uid: number): void {
-    const mao = this.jogadores[uid].mao;
-    const plays = this.getValidPlays(uid);
-    if (plays.length === 0) { this.passar(uid); return; }
-
-    const [eAtual, dAtual] = this.pontas();
-
-    // Count how many times each number appears on board (0..6)
-    const boardCount = new Array(7).fill(0);
-    for (const [a, b] of this.board) {
-      boardCount[a]++;
-      boardCount[b]++;
-    }
-
-    const score = (v: ValidPlay): number => {
-      let s = 0;
-
-      // Base: higher sum pieces → shed them first
-      s += v.peca[0] + v.peca[1];
-
-      // Big bonus for batida setup (1 piece left after this play)
-      if (mao.length === 2) s += 25;
-
-      // Compute new end value after play
-      const newEnd = v.lado === "E"
-        ? (v.peca[0] === eAtual ? v.peca[1] : v.peca[0])
-        : (v.peca[1] === dAtual ? v.peca[0] : v.peca[1]);
-      const otherEnd = v.lado === "E" ? dAtual : eAtual;
-
-      // Heavy penalty for creating equal ends (enables cruzada for opponent)
-      if (newEnd !== null && otherEnd !== null && newEnd === otherEnd) s -= 20;
-
-      // Bonus for playing to an end that's heavily represented on board
-      // (means adversary is less likely to have pieces that connect there)
-      if (newEnd !== null) {
-        const saturation = boardCount[newEnd] ?? 0;
-        s += saturation * 2;
-      }
-
-      return s;
-    };
-
-    plays.sort((a, b) => score(b) - score(a));
-    this.realizarJogadaInterna(uid, plays[0].i, plays[0].lado);
   }
 
   private vezCpu(uid: number): void {
@@ -418,11 +338,9 @@ export class JogoDomino {
       }
     }
 
-    switch (this.dificuldade) {
-      case "facil":  this.vezCpuFacil(uid);  break;
-      case "medio":  this.vezCpuMedio(uid);  break;
-      case "dificil": this.vezCpuDificil(uid); break;
-    }
+    const jogada = this.escolherCpu(uid);
+    if (!jogada) { this.passar(uid); return; }
+    this.realizarJogadaInterna(uid, jogada.i, jogada.lado);
   }
 
   private jogarCpusAteHumano(): void {

@@ -1,4 +1,7 @@
-export type Peca = [number, number];
+import { escolherJogada } from "./ia";
+import { classificarBatida, resolverTrancado, somaMao, SCORE_LIMIT, type Peca } from "./regras";
+
+export type { Peca };
 export type Lado = "E" | "D";
 export type TipoVitoria = "" | "Batida simples" | "Carroçada" | "Lá e Lô" | "Cruzada" | "Trancado";
 
@@ -40,9 +43,6 @@ function shuffle<T>(arr: T[]): T[] {
   return a;
 }
 
-const SCORE_LIMIT = 6;
-
-interface ValidPlay { i: number; lado: Lado; peca: Peca; }
 
 export class MultiplayerJogoDomino {
   private jogadores: { nome: string; mao: Peca[] }[];
@@ -53,6 +53,7 @@ export class MultiplayerJogoDomino {
   private fim: boolean;
   private vencedor: string | null;
   private passesSequidos: number;
+  private faltas: number[][];
   private placar: { A: number; B: number };
   private jogoFinalizado: boolean;
   private tipoVitoria: TipoVitoria;
@@ -75,6 +76,7 @@ export class MultiplayerJogoDomino {
     this.fim = false;
     this.vencedor = null;
     this.passesSequidos = 0;
+    this.faltas = [[], [], [], []];
     this.placar = { A: 0, B: 0 };
     this.jogoFinalizado = false;
     this.tipoVitoria = "";
@@ -104,6 +106,7 @@ export class MultiplayerJogoDomino {
     this.fim = false;
     this.vencedor = null;
     this.passesSequidos = 0;
+    this.faltas = [[], [], [], []];
     this.tipoVitoria = "";
     this.pontosMao = 0;
     this.vencedorTime = null;
@@ -203,16 +206,6 @@ export class MultiplayerJogoDomino {
     return this.jogadores[uid].mao.some(p => this.validar(p, "E") || this.validar(p, "D"));
   }
 
-  private getValidPlays(uid: number): ValidPlay[] {
-    const mao = this.jogadores[uid].mao;
-    const plays: ValidPlay[] = [];
-    for (let i = 0; i < mao.length; i++) {
-      const peca = mao[i];
-      if (this.validar(peca, "E")) plays.push({ i, lado: "E", peca });
-      else if (this.validar(peca, "D")) plays.push({ i, lado: "D", peca });
-    }
-    return plays;
-  }
 
   private realizarJogada(uid: number, idx: number, lado: Lado): { ok: boolean; mensagem: string } {
     const mao = this.jogadores[uid].mao;
@@ -237,13 +230,7 @@ export class MultiplayerJogoDomino {
     this.mensagem = `${this.jogadores[uid].nome} jogou [${peca[0]}|${peca[1]}].`;
 
     if (mao.length === 0) {
-      const isDouble = peca[0] === peca[1];
-      const bothEqual = eAntes !== null && dAntes !== null && eAntes === dAntes;
-      let tipo: TipoVitoria, pontos: number;
-      if (isDouble && bothEqual)        { tipo = "Cruzada";        pontos = 4; }
-      else if (!isDouble && bothEqual)  { tipo = "Lá e Lô";        pontos = 3; }
-      else if (isDouble)                { tipo = "Carroçada";      pontos = 2; }
-      else                              { tipo = "Batida simples"; pontos = 1; }
+      const { tipo, pontos } = classificarBatida(peca, eAntes, dAntes);
 
       const time = this.teamOf(uid);
       this.placar[time] += pontos;
@@ -261,26 +248,38 @@ export class MultiplayerJogoDomino {
   }
 
   private passarInterno(uid: number): void {
+    const [pe, pd] = this.pontas();
+    for (const n of [pe, pd]) {
+      if (n !== null && !this.faltas[uid].includes(n)) this.faltas[uid].push(n);
+    }
     this.passesSequidos++;
     this.mensagem = `${this.jogadores[uid].nome} passou.`;
     if (this.passesSequidos >= 4) {
       let somaA = 0, somaB = 0;
       for (let i = 0; i < 4; i++) {
-        const s = this.jogadores[i].mao.reduce((acc, [a, b]) => acc + a + b, 0);
+        const s = somaMao(this.jogadores[i].mao);
         if (i % 2 === 0) somaA += s; else somaB += s;
       }
-      const time: "A" | "B" = somaA <= somaB ? "A" : "B";
-      this.placar[time] += 1;
+      const time = resolverTrancado(somaA, somaB);
       this.tipoVitoria = "Trancado";
+      this.fim = true;
+
+      if (time === null) {
+        // Empate na soma: ninguém pontua.
+        this.pontosMao = 0;
+        this.vencedorTime = null;
+        this.vencedor = null;
+        this.mensagem = "Trancado! Empate na soma — ninguém pontua.";
+        return;
+      }
+
+      this.placar[time] += 1;
       this.pontosMao = 1;
       this.vencedorTime = time;
       if (this.placar.A >= SCORE_LIMIT || this.placar.B >= SCORE_LIMIT)
         this.jogoFinalizado = true;
       const [p1, p2] = time === "A" ? [0, 2] : [1, 3];
-      const s1 = this.jogadores[p1].mao.reduce((s, [a, b]) => s + a + b, 0);
-      const s2 = this.jogadores[p2].mao.reduce((s, [a, b]) => s + a + b, 0);
-      this.ultimoVencedor = s1 <= s2 ? p1 : p2;
-      this.fim = true;
+      this.ultimoVencedor = somaMao(this.jogadores[p1].mao) <= somaMao(this.jogadores[p2].mao) ? p1 : p2;
       const nome = time === "A" ? "Time A" : "Time B";
       this.vencedor = nome;
       this.mensagem = `Trancado! Menor pedra: ${nome} (+1 ponto)`;
@@ -327,26 +326,15 @@ export class MultiplayerJogoDomino {
         if (idx !== -1) { this.realizarJogada(uid, idx, "D"); }
       }
     } else {
-      const plays = this.getValidPlays(uid);
-      if (plays.length === 0) {
-        this.passarInterno(uid);
-      } else {
-        const [eAtual, dAtual] = this.pontas();
-        plays.sort((a, b) => {
-          const scorePlay = (v: ValidPlay): number => {
-            let s = v.peca[0] + v.peca[1];
-            const newEnd = v.lado === "E"
-              ? (v.peca[0] === eAtual ? v.peca[1] : v.peca[0])
-              : (v.peca[1] === dAtual ? v.peca[0] : v.peca[1]);
-            const otherEnd = v.lado === "E" ? dAtual : eAtual;
-            if (newEnd !== null && otherEnd !== null && newEnd === otherEnd) s -= 8;
-            if (mao.length === 2) s += 15;
-            return s;
-          };
-          return scorePlay(b) - scorePlay(a);
-        });
-        this.realizarJogada(uid, plays[0].i, plays[0].lado);
-      }
+      const jogada = escolherJogada({
+        dificuldade: "medio",
+        uid,
+        mao,
+        board: this.board,
+        faltas: this.faltas,
+      });
+      if (!jogada) this.passarInterno(uid);
+      else this.realizarJogada(uid, jogada.i, jogada.lado);
     }
 
     if (!this.fim) this.turnoAtual = (this.turnoAtual + 1) % 4;

@@ -77,7 +77,7 @@ const DIFICULDADE_LABELS: Record<Dificuldade, string> = {
   dificil: "Difícil",
 };
 
-const CPU_DELAY_MS = 3000;
+const CPU_DELAY_MS = 1000;
 
 interface DominoGameProps {
   onGameOver?: (venceuTimeA: boolean) => void;

@@ -1,6 +1,6 @@
 import { MultiplayerJogoDomino, PlayerGameState } from "./multiplayerEngine.js";
 
-const CPU_DELAY_MS = 2000;
+const CPU_DELAY_MS = 1200;
 const MAX_ROOMS = 100;
 
 export interface RoomPlayer {

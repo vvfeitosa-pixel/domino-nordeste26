@@ -2,7 +2,7 @@ name: Publicar Dominó PWA
 
 on:
   push:
-    branches: [principal]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
