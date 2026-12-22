@@ -7,7 +7,7 @@ import { prng } from "./simulacao";
 function prepara(g: any, p: { maos: Peca[][]; board?: Peca[]; dorme?: Peca[]; turno?: number }) {
   g.maos = p.maos;
   g.board = p.board ?? [];
-  g.dormeP = p.dorme ?? [];
+  g.dormeP = p.dorme ?? [[6, 6]];
   g.turno = p.turno ?? 0;
   g.passes = 0;
   g.rodadaFim = false;
@@ -94,27 +94,74 @@ describe("dorme", () => {
     prepara(g, { maos: [[[5, 1]], [[0, 0]]], board: [[5, 6]], dorme: [[2, 2], [3, 3]], turno: 0 });
     expect(g.comprar(0).ok).toBe(false);
   });
-  it("a partida acaba assim que o dorme esvazia e perde quem tem mais pedras", () => {
+  it("esvaziar o dorme não encerra a rodada nem a partida", () => {
     const g: any = new JogoBurrinho(3, prng(4));
     prepara(g, { maos: [[[0, 0]], [[1, 1], [2, 2]], [[3, 3]]], board: [[5, 6]], dorme: [[4, 4]], turno: 0 });
     expect(g.comprar(0).ok).toBe(true); // puxa a última pedra
     const e = g.estado();
-    expect(e.fimPartida).toBe(true);
     expect(e.dorme).toBe(0);
-    // Jogadores 0 e 1 ficam com 2 pedras; desempate pela soma: 0 tem 8 pontos, 1 tem 6.
-    expect(e.perdedor).toBe(0);
-    expect(g.jogar(0, 0, "E").ok).toBe(false);
+    expect(e.fimPartida).toBe(false);
+    expect(e.rodadaFim).toBe(false);
   });
-  it("empate em pedras no fim: perde quem tem a maior soma", () => {
+  it("quem tem jogada não pode passar; com o dorme cheio ninguém passa", () => {
     const g: any = new JogoBurrinho(2, prng(4));
-    prepara(g, { maos: [[[6, 6]], [[0, 1]]], board: [[5, 3]], dorme: [[4, 4]], turno: 1 });
-    // jogador 1 não tem jogada, puxa a última pedra [4,4]: 2 pedras contra 1 → perde o 1
-    g.comprar(1);
-    expect(g.estado().perdedor).toBe(1);
-    const h: any = new JogoBurrinho(2, prng(4));
-    prepara(h, { maos: [[[6, 6], [1, 1]], [[0, 1]]], board: [[5, 3]], dorme: [[4, 4]], turno: 1 });
-    h.comprar(1); // 2 contra 2: soma 14 do jogador 0 contra 5 do 1
-    expect(h.estado().perdedor).toBe(0);
+    prepara(g, { maos: [[[5, 1]], [[0, 0], [3, 3]]], board: [[5, 6]], dorme: [[2, 2]], turno: 0 });
+    expect(g.passar(0).ok).toBe(false); // tem jogada
+    prepara(g, { maos: [[[0, 1]], [[0, 0], [3, 3]]], board: [[5, 6]], dorme: [[2, 2]], turno: 0 });
+    expect(g.passar(0).ok).toBe(false); // dorme não está vazio
+  });
+  it("com o dorme vazio, quem não tem jogada passa a vez", () => {
+    const g: any = new JogoBurrinho(3, prng(4));
+    prepara(g, { maos: [[[0, 0]], [[1, 1], [2, 2]], [[5, 4]]], board: [[5, 6]], dorme: [], turno: 0 });
+    expect(g.passar(0).ok).toBe(true);
+    expect(g.estado().turno).toBe(1);
+    expect(g.estado().rodadaFim).toBe(false);
+  });
+});
+
+describe("trancado e fim da partida com o dorme vazio", () => {
+  it("todos passam: a rodada tranca, a partida acaba e perde quem tem mais pedras", () => {
+    const g: any = new JogoBurrinho(3, prng(8));
+    prepara(g, { maos: [[[0, 0]], [[1, 1], [2, 2]], [[3, 3]]], board: [[5, 6]], dorme: [], turno: 0 });
+    g.passar(0); g.passar(1); g.passar(2);
+    const e = g.estado();
+    expect(e.rodadaFim).toBe(true);
+    expect(e.fimPartida).toBe(true);
+    expect(e.perdedor).toBe(1);
+    expect(g.proximaRodada().ok).toBe(false);
+  });
+  it("empate em pedras: perde quem tem a maior soma", () => {
+    const g: any = new JogoBurrinho(2, prng(4));
+    prepara(g, { maos: [[[6, 6], [1, 1]], [[0, 1], [2, 0]]], board: [[5, 3]], dorme: [], turno: 0 });
+    g.passar(0); g.passar(1);
+    expect(g.estado().perdedor).toBe(0); // soma 14 contra 3
+  });
+  it("passes são zerados quando alguém joga", () => {
+    const g: any = new JogoBurrinho(3, prng(4));
+    prepara(g, { maos: [[[0, 0]], [[5, 1], [2, 2]], [[3, 3], [4, 4]]], board: [[5, 6]], dorme: [], turno: 0 });
+    g.passar(0);
+    g.jogar(1, 0, "E");
+    g.passar(2); // 3-3 e 4-4 não encaixam na ponta 1
+    g.passar(0);
+    expect(g.estado().rodadaFim).toBe(false); // só 2 passes seguidos desde a última jogada (1 jogador ativo a menos que 3)
+    g.passar(1);
+    expect(g.estado().rodadaFim).toBe(true);
+  });
+  it("a rodada com o dorme vazio que termina normalmente encerra a partida", () => {
+    const g: any = new JogoBurrinho(2, prng(6));
+    prepara(g, { maos: [[[5, 1]], [[0, 0], [3, 3]]], board: [[5, 6]], dorme: [], turno: 0 });
+    g.jogar(0, 0, "E");
+    const e = g.estado();
+    expect(e.burro).toBe(1);
+    expect(e.fimPartida).toBe(true);
+    expect(e.perdedor).toBe(1);
+  });
+  it("com o dorme cheio, a rodada que termina não encerra a partida", () => {
+    const g: any = new JogoBurrinho(2, prng(6));
+    prepara(g, { maos: [[[5, 1]], [[0, 0], [3, 3]]], board: [[5, 6]], dorme: [[2, 2]], turno: 0 });
+    g.jogar(0, 0, "E");
+    expect(g.estado().fimPartida).toBe(false);
+    expect(g.estado().rodadaFim).toBe(true);
   });
 });
 
@@ -204,8 +251,9 @@ describe("partidas aleatórias sempre terminam", () => {
           const jg = js[Math.floor(rnd() * js.length)];
           expect(g.jogar(j, jg.i, jg.lado).ok).toBe(true);
         } else {
-          // sem jogada: puxa (o dorme nunca está vazio durante a partida)
-          expect(g.comprar(j).ok).toBe(true);
+          // sem jogada: puxa; com o dorme vazio, passa a vez
+          if (e.dorme > 0) expect(g.comprar(j).ok).toBe(true);
+          else expect(g.passar(j).ok).toBe(true);
         }
         e = g.estado();
         // conservação: mãos + dorme + mesa = 28
