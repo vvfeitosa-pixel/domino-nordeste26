@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { DominoGame } from "./components/DominoGame";
+import { BurrinhoGame } from "./components/BurrinhoGame";
 import { Lobby } from "./components/Lobby";
 import { SalaEspera } from "./components/SalaEspera";
 import { MultiplayerGame } from "./components/MultiplayerGame";
@@ -11,7 +12,7 @@ import { RoomPublicState, PlayerGameState } from "@/types/multiplayer";
 
 const queryClient = new QueryClient();
 
-type Screen = "lobby" | "solo" | "sala-espera" | "multiplayer-game" | "reconnecting";
+type Screen = "lobby" | "solo" | "burrinho" | "sala-espera" | "multiplayer-game" | "reconnecting";
 
 export interface SessaoStats {
   vitorias: number;
@@ -163,6 +164,7 @@ function App() {
         {screen === "lobby" && (
           <Lobby
             onSolo={() => setScreen("solo")}
+            onBurrinho={() => setScreen("burrinho")}
             onRoomReady={handleRoomReady}
             stats={stats}
             onResetStats={handleResetStats}
@@ -171,9 +173,11 @@ function App() {
           />
         )}
 
-        {screen === "solo" && (
+        {(screen === "solo" || screen === "burrinho") && (
           <div className="relative">
-            <DominoGame onGameOver={handleSoloGameOver} adsRemoved={adsRemoved} />
+            {screen === "solo"
+              ? <DominoGame onGameOver={handleSoloGameOver} adsRemoved={adsRemoved} />
+              : <BurrinhoGame onGameOver={handleSoloGameOver} />}
             <button
               onClick={() => setConfirmSairSolo(true)}
               className="fixed top-3 left-3 z-50 text-[#f5d9b3]/70 hover:text-white text-xs flex items-center gap-1 bg-black/30 px-2 py-1 rounded-full"
