@@ -89,19 +89,32 @@ describe("dorme", () => {
     expect(g.jogadasValidas(1)).toHaveLength(1);
     expect(g.estado().dorme).toBe(0);
   });
-  it("quem tem jogada não pode puxar nem passar", () => {
+  it("quem tem jogada não pode puxar", () => {
     const g: any = new JogoBurrinho(2, prng(4));
-    prepara(g, { maos: [[[5, 1]], [[0, 0]]], board: [[5, 6]], dorme: [[2, 2]], turno: 0 });
+    prepara(g, { maos: [[[5, 1]], [[0, 0]]], board: [[5, 6]], dorme: [[2, 2], [3, 3]], turno: 0 });
     expect(g.comprar(0).ok).toBe(false);
-    expect(g.passar(0).ok).toBe(false);
   });
-  it("com o dorme cheio não pode passar; vazio, passa a vez", () => {
+  it("a partida acaba assim que o dorme esvazia e perde quem tem mais pedras", () => {
     const g: any = new JogoBurrinho(3, prng(4));
-    prepara(g, { maos: [[[0, 0]], [[1, 1]], [[2, 2], [3, 3]]], board: [[5, 6]], dorme: [[4, 4]], turno: 0 });
-    expect(g.passar(0).ok).toBe(false);
-    g.comprar(0);
-    expect(g.passar(0).ok).toBe(true);
-    expect(g.estado().turno).toBe(1);
+    prepara(g, { maos: [[[0, 0]], [[1, 1], [2, 2]], [[3, 3]]], board: [[5, 6]], dorme: [[4, 4]], turno: 0 });
+    expect(g.comprar(0).ok).toBe(true); // puxa a última pedra
+    const e = g.estado();
+    expect(e.fimPartida).toBe(true);
+    expect(e.dorme).toBe(0);
+    // Jogadores 0 e 1 ficam com 2 pedras; desempate pela soma: 0 tem 8 pontos, 1 tem 6.
+    expect(e.perdedor).toBe(0);
+    expect(g.jogar(0, 0, "E").ok).toBe(false);
+  });
+  it("empate em pedras no fim: perde quem tem a maior soma", () => {
+    const g: any = new JogoBurrinho(2, prng(4));
+    prepara(g, { maos: [[[6, 6]], [[0, 1]]], board: [[5, 3]], dorme: [[4, 4]], turno: 1 });
+    // jogador 1 não tem jogada, puxa a última pedra [4,4]: 2 pedras contra 1 → perde o 1
+    g.comprar(1);
+    expect(g.estado().perdedor).toBe(1);
+    const h: any = new JogoBurrinho(2, prng(4));
+    prepara(h, { maos: [[[6, 6], [1, 1]], [[0, 1]]], board: [[5, 3]], dorme: [[4, 4]], turno: 1 });
+    h.comprar(1); // 2 contra 2: soma 14 do jogador 0 contra 5 do 1
+    expect(h.estado().perdedor).toBe(0);
   });
 });
 
@@ -124,7 +137,7 @@ describe("fim da rodada e burro", () => {
     expect(e.pedrasBase).toEqual([3, 3, 4]);
   });
 
-  it("o burro puxa uma pedra a mais e começa a próxima rodada", () => {
+  it("o burro puxa uma pedra a mais e quem venceu começa a próxima rodada", () => {
     const g: any = new JogoBurrinho(2, prng(6));
     prepara(g, { maos: [[[5, 1]], [[0, 0], [3, 3]]], board: [[5, 6]], turno: 0 });
     g.jogar(0, 0, "E");
@@ -133,7 +146,7 @@ describe("fim da rodada e burro", () => {
     const e = g.estado();
     expect(e.maos[0]).toHaveLength(3);
     expect(e.maos[1]).toHaveLength(4);
-    expect(e.turno).toBe(1);
+    expect(e.turno).toBe(0); // jogador 0 terminou primeiro
     expect(e.rodada).toBe(2);
   });
 
@@ -147,16 +160,6 @@ describe("fim da rodada e burro", () => {
     expect(g.estado().pedrasBase).toEqual([3, 6]);
   });
 
-  it("trancado (todos passam, dorme vazio): burro é quem tem mais pedras", () => {
-    const g: any = new JogoBurrinho(3, prng(8));
-    prepara(g, { maos: [[[0, 0]], [[1, 1], [2, 2]], [[3, 3]]], board: [[5, 6]], turno: 0 });
-    g.passar(0); g.passar(1); g.passar(2);
-    const e = g.estado();
-    expect(e.rodadaFim).toBe(true);
-    expect(e.burro).toBe(1);
-    expect(e.pedrasBase).toEqual([3, 4, 3]);
-  });
-
   it("não aceita jogadas depois do fim da rodada", () => {
     const g: any = new JogoBurrinho(2, prng(6));
     prepara(g, { maos: [[[5, 1]], [[0, 0]]], board: [[5, 6]], turno: 0 });
@@ -165,21 +168,21 @@ describe("fim da rodada e burro", () => {
   });
 });
 
-describe("fim da partida", () => {
-  it("termina quando as mãos usariam todo o dorme", () => {
+describe("fim da partida na distribuição", () => {
+  it("termina quando as mãos usariam todo o dorme; perde quem teria mais pedras", () => {
     const g: any = new JogoBurrinho(4, prng(9));
-    // 4 jogadores: 3+3+3+3=12 -> o burro acumula até 12+k >= 28
     let guarda = 0;
     while (!g.estado().fimPartida && guarda++ < 100) {
-      const maosAnt = g.estado().pedrasBase.slice();
+      const base = g.estado().pedrasBase.slice();
       prepara(g, { maos: [[[5, 1]], [[1, 2]], [[2, 3]], [[0, 0], [3, 3]]], board: [[5, 6]], turno: 0 });
-      g.pedrasBase = maosAnt;
+      g.pedrasBase = base;
       g.jogar(0, 0, "E"); g.jogar(1, 0, "E"); g.jogar(2, 0, "E");
       g.proximaRodada();
     }
     const e = g.estado();
     expect(e.fimPartida).toBe(true);
     expect(e.pedrasBase.reduce((s: number, v: number) => s + v, 0)).toBeGreaterThanOrEqual(28);
+    expect(e.perdedor).toBe(3); // o burro de todas as rodadas acumulou mais pedras
     expect(g.proximaRodada().ok).toBe(false);
   });
 });
@@ -200,15 +203,18 @@ describe("partidas aleatórias sempre terminam", () => {
         if (js.length > 0) {
           const jg = js[Math.floor(rnd() * js.length)];
           expect(g.jogar(j, jg.i, jg.lado).ok).toBe(true);
-        } else if (g.comprar(j).ok) {
-          // continua a vez do mesmo jogador
         } else {
-          expect(g.passar(j).ok).toBe(true);
+          // sem jogada: puxa (o dorme nunca está vazio durante a partida)
+          expect(g.comprar(j).ok).toBe(true);
         }
         e = g.estado();
         // conservação: mãos + dorme + mesa = 28
-        expect(e.maos.reduce((s, m) => s + m.length, 0) + e.dorme + e.board.length).toBe(28);
+        if (!(e.fimPartida && e.maos.every(m => m.length === 0))) {
+          expect(e.maos.reduce((s, m) => s + m.length, 0) + e.dorme + e.board.length).toBe(28);
+        }
       }
+      const f = g.estado();
+      expect(f.perdedor).not.toBeNull();
     }
   });
 });

@@ -1,24 +1,25 @@
 // Burrinho: variante nordestina de dominó, cada um por si.
 //
 // Regras implementadas (explicadas pelo usuário):
-// - 2 ou mais jogadores; cada um começa puxando 3 pedras. O restante é o dorme.
+// - 2 ou mais jogadores, cada um por si; cada um começa puxando 3 pedras.
+//   O restante é o dorme.
 // - A mesa é uma fila com duas pontas, a partir da primeira pedra.
-// - Primeira rodada: cada jogador sorteia uma pedra; quem tiver a maior começa.
-//   O jogo segue no sentido horário (índice crescente).
+// - Primeira rodada: cada jogador sorteia uma pedra; quem tiver a maior
+//   (maior soma; em empate, maior lado) começa. Sentido horário.
 // - Quem não tem pedra que encaixe puxa do dorme até aparecer uma que encaixe.
-//   Se o dorme acabar e ainda não houver jogada, passa a vez.
-// - A rodada continua até sobrar um só jogador com pedras: ele é o "burro".
-// - O burro puxa uma pedra a mais na rodada seguinte.
+// - A rodada continua até sobrar um só jogador com pedras: ele é o "burro" e
+//   puxa uma pedra a mais na rodada seguinte.
+// - Na rodada seguinte começa quem venceu (terminou primeiro) a anterior.
 // - Carroças não têm efeito especial.
-// - A partida termina quando não há mais pedras no dorme.
+// - A partida acaba assim que o dorme fica vazio. Perde quem tiver mais pedras.
+// - Não existe jogo trancado: como a partida acaba quando o dorme esvazia,
+//   quem não tem jogada sempre puxa até encaixar ou até o fim da partida.
 //
 // Premissas assumidas (confirmar com o usuário):
-// - "Maior pedra": maior soma; em empate, o maior lado.
-// - Rodadas seguintes: o burro da rodada anterior começa.
-// - "Não há mais pedras no dorme": a partida acaba quando, ao distribuir a próxima
-//   rodada, as mãos usariam todas as 28 pedras (dorme vazio).
-// - Jogo trancado (todos passam, dorme vazio): burro é quem tem mais pedras;
-//   empate pela maior soma de pontos, depois pelo menor índice.
+// - Empate em número de pedras no fim: perde quem tiver a maior soma de pontos
+//   (depois, o menor índice).
+// - Se as mãos da próxima rodada usariam todas as 28 pedras (dorme vazio na
+//   distribuição), a partida acaba ali e perde quem teria mais pedras.
 
 import type { Peca } from "./regras";
 
@@ -44,6 +45,10 @@ export interface EstadoBurrinho {
   rodadaFim: boolean;
   fimPartida: boolean;
   burro: number | null;
+  /** Quem terminou primeiro na última rodada. */
+  vencedorRodada: number | null;
+  /** Quem perdeu a partida (só quando fimPartida). */
+  perdedor: number | null;
   rodada: number;
   sorteio: Peca[];
 }
@@ -79,10 +84,10 @@ export class JogoBurrinho {
   private turno = 0;
   private pedrasBase: number[];
   private ordemSaida: number[] = [];
-  private passes = 0;
   private rodadaFim = false;
   private fimPartida = false;
   private burro: number | null = null;
+  private perdedor: number | null = null;
   private rodada = 0;
   private sorteio: Peca[] = [];
 
@@ -102,16 +107,20 @@ export class JogoBurrinho {
   private iniciarRodada(quemComeca: number | null): void {
     const soma = this.pedrasBase.reduce((s, v) => s + v, 0);
     if (soma >= TOTAL_PEDRAS) {
+      // Dorme vazio já na distribuição: a partida acaba, perde quem teria mais pedras.
       this.fimPartida = true;
+      this.maos = this.pedrasBase.map(() => []);
+      this.dormeP = [];
+      this.perdedor = this.pedrasBase.reduce((pior, q, i) => (q > this.pedrasBase[pior] ? i : pior), 0);
       return;
     }
 
     this.rodada++;
     this.board = [];
     this.ordemSaida = [];
-    this.passes = 0;
     this.rodadaFim = false;
     this.burro = null;
+    this.perdedor = null;
     this.sorteio = [];
 
     if (quemComeca === null) {
@@ -196,7 +205,6 @@ export class JogoBurrinho {
     else if (lado === "E") this.board.unshift(peca[1] === e ? peca : [peca[1], peca[0]]);
     else this.board.push(peca[0] === d ? peca : [peca[1], peca[0]]);
 
-    this.passes = 0;
     if (mao.length === 0) this.ordemSaida.push(jogador);
 
     const ativos = this.ativos();
@@ -217,34 +225,19 @@ export class JogoBurrinho {
     const peca = this.dormeP.shift();
     if (!peca) return { ok: false, mensagem: "O dorme está vazio." };
     this.maos[jogador].push(peca);
+    if (this.dormeP.length === 0) this.encerrarPartida();
     return { ok: true, peca, mensagem: "" };
   }
 
-  /** Passa a vez. Só vale sem jogada e com o dorme vazio. */
-  passar(jogador: number): { ok: boolean; mensagem: string } {
-    const erro = this.podeAgir();
-    if (erro) return { ok: false, mensagem: erro };
-    if (jogador !== this.turno) return { ok: false, mensagem: "Não é a sua vez." };
-    if (this.jogadasValidas(jogador).length > 0) return { ok: false, mensagem: "Você tem jogada." };
-    if (this.dormeP.length > 0) return { ok: false, mensagem: "Puxe do dorme antes de passar." };
-
-    this.passes++;
-    const ativos = this.ativos();
-    if (this.passes >= ativos.length) {
-      this.encerrarRodada(this.burroDoTrancado(ativos));
-    } else {
-      this.turno = this.proximoAtivo(jogador);
+  private encerrarPartida(): void {
+    this.fimPartida = true;
+    const soma = (i: number) => this.maos[i].reduce((t, [x, y]) => t + x + y, 0);
+    let pior = 0;
+    for (let i = 1; i < this.n; i++) {
+      const a = this.maos[i].length, b = this.maos[pior].length;
+      if (a > b || (a === b && soma(i) > soma(pior))) pior = i;
     }
-    return { ok: true, mensagem: "" };
-  }
-
-  private burroDoTrancado(ativos: number[]): number {
-    const soma = (i: number) => this.maos[i].reduce((s, [a, b]) => s + a + b, 0);
-    return ativos.reduce((pior, i) => {
-      if (this.maos[i].length !== this.maos[pior].length) return this.maos[i].length > this.maos[pior].length ? i : pior;
-      if (soma(i) !== soma(pior)) return soma(i) > soma(pior) ? i : pior;
-      return pior;
-    });
+    this.perdedor = pior;
   }
 
   private encerrarRodada(burro: number | null): void {
@@ -253,11 +246,11 @@ export class JogoBurrinho {
     if (burro !== null) this.pedrasBase[burro]++;
   }
 
-  /** Distribui a próxima rodada; o burro anterior começa. Pode encerrar a partida. */
+  /** Distribui a próxima rodada; quem venceu a anterior começa. Pode encerrar a partida. */
   proximaRodada(): { ok: boolean; mensagem: string } {
     if (this.fimPartida) return { ok: false, mensagem: "A partida terminou." };
     if (!this.rodadaFim) return { ok: false, mensagem: "A rodada ainda não terminou." };
-    this.iniciarRodada(this.burro);
+    this.iniciarRodada(this.ordemSaida[0]);
     return { ok: true, mensagem: "" };
   }
 
@@ -275,6 +268,8 @@ export class JogoBurrinho {
       rodadaFim: this.rodadaFim,
       fimPartida: this.fimPartida,
       burro: this.burro,
+      vencedorRodada: this.ordemSaida.length > 0 ? this.ordemSaida[0] : null,
+      perdedor: this.perdedor,
       rodada: this.rodada,
       sorteio: this.sorteio.map(p => [...p] as Peca),
     };
